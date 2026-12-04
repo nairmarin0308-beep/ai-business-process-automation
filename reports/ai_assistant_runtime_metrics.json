@@ -1,0 +1,27 @@
+{
+  "modelo": "qwen3.5:4b-q4_K_M",
+  "solo_asistente": true,
+  "baseline_sistema": {
+    "ram_mib": 9978.62,
+    "vram_mib": 1351,
+    "gpu_pct": 0
+  },
+  "pico_sistema": {
+    "ram_mib": 12104.09,
+    "vram_mib": 5260,
+    "gpu_pct": 100
+  },
+  "muestras": 57,
+  "modelo_en_memoria": {
+    "size": 3140495604,
+    "size_vram": 3140495604,
+    "context_length": 4096
+  },
+  "rest": {
+    "metodo": "modelo",
+    "proveedor": "ollama",
+    "avisos": [],
+    "latencia_borrador_ms": 1041.895
+  },
+  "capturas_browser": true
+}

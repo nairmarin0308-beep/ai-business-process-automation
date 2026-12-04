@@ -1,0 +1,16 @@
+﻿motor,workflow,caso,http,resultado,duracion_ms,codigo,intentos_recepcion,intentos_extraccion,intentos_fase
+n8n_real,facturas,fastapi_interrumpido,503,fallo_tecnico,233.06,servicio_no_disponible,,,2
+n8n_real,facturas,recuperacion_misma_clave,202,pendiente_revision,151.29,,1,1,
+n8n_real,facturas,interrupcion_despues_de_carga,202,pendiente_revision,133.04,,1,1,
+n8n_real,facturas,webhook_credencial_invalida,403,autenticacion_rechazada,29.77,,,,
+n8n_real,facturas,factura_valida,202,pendiente_revision,150.53,,1,1,
+n8n_real,facturas,reintento_idempotente,202,pendiente_revision,126.31,,1,1,
+n8n_real,facturas,clave_con_otro_archivo,409,conflicto,107.83,clave_reutilizada,,,
+n8n_real,facturas,duplicado_binario,200,duplicado_binario,114.27,,,,
+n8n_real,facturas,duplicado_empresarial,202,duplicado_empresarial,137.41,,1,1,
+n8n_real,facturas,campos_faltantes,202,campos_faltantes,135.81,,1,1,
+n8n_real,facturas,impuesto_inconsistente,202,validacion_requerida,133.05,,1,1,
+n8n_real,facturas,instruccion_simulada,202,revision_seguridad,126.11,,1,1,
+n8n_real,facturas,csv_no_interpretable,422,documento_no_interpretable,129.72,filas_csv_invalidas,,,
+n8n_real,indicadores,consulta_indicadores_y_vencimientos,200,consulta_disponible,127.38,,,,
+n8n_real,indicadores,credencial_ingesta_no_consulta,403,autenticacion_rechazada,29.84,,,,

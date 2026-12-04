@@ -1,0 +1,691 @@
+{
+  "id": "simIndicadores01",
+  "name": "Simulación | Indicadores y vencimientos",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "simulacion-indicadores",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000019",
+      "name": "Solicitar consulta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "simIndicadores01",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "simReportHook001",
+          "name": "Simulación webhook consultas"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const api = 'http://127.0.0.1:8000/api/v1';\nconst hoy = $now.setZone('America/Bogota');\nreturn [{ json: { api, fecha_corte: hoy.toISODate(), hasta: hoy.plus({ days: 7 }).toISODate(), limite: 50 } }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000020",
+      "name": "Configurar consulta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        230,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configurar consulta').first().json.api + '/indicadores' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b0600000-0000-4000-8000-000000000021",
+      "name": "Obtener indicadores_1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "simReportApi0001",
+          "name": "FastAPI servicio indicadores"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body ?? {};\nconst transient = status === 0 || status === 408 || status === 429 || status >= 500;\nconst code = typeof body.codigo === 'string' ? body.codigo : 'servicio_no_disponible';\nif (status === 200) return [{ json: { ok: true, dato: $json.body, intentos: 1 } }];\nreturn [{ json: { reintentar: transient, http: transient ? 503 : status,\n  respuesta: { resultado: 'consulta_fallida', fase: 'indicadores', codigo: code, intentos: 1 } } }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000022",
+      "name": "Clasificar indicadores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        690,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-reintentar",
+              "leftValue": "={{ $json.reintentar === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000023",
+      "name": "¿Repetir indicadores?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configurar consulta').first().json.api + '/indicadores' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b0600000-0000-4000-8000-000000000024",
+      "name": "Obtener indicadores_2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1150,
+        -170
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "simReportApi0001",
+          "name": "FastAPI servicio indicadores"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body ?? {};\nconst transient = status === 0 || status === 408 || status === 429 || status >= 500;\nconst code = typeof body.codigo === 'string' ? body.codigo : 'servicio_no_disponible';\nif (status === 200) return [{ json: { ok: true, dato: $json.body, intentos: 2 } }];\nreturn [{ json: { http: transient ? 503 : status, respuesta: {\n  resultado: 'consulta_fallida', fase: 'indicadores', codigo: code, intentos: 2 } } }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000025",
+      "name": "Clasificar reintento indicadores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1380,
+        -170
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all();"
+      },
+      "id": "b0600000-0000-4000-8000-000000000026",
+      "name": "Resultado indicadores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1610,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-ok",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000027",
+      "name": "¿Indicadores disponibles?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1840,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configurar consulta').first().json.api + '/cuentas-por-pagar' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "hasta",
+              "value": "={{ $('Configurar consulta').first().json.hasta }}"
+            },
+            {
+              "name": "limite",
+              "value": "={{ $('Configurar consulta').first().json.limite }}"
+            }
+          ]
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b0600000-0000-4000-8000-000000000028",
+      "name": "Obtener vencimientos_1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2070,
+        -100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "simReportApi0001",
+          "name": "FastAPI servicio indicadores"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body ?? {};\nconst transient = status === 0 || status === 408 || status === 429 || status >= 500;\nconst code = typeof body.codigo === 'string' ? body.codigo : 'servicio_no_disponible';\nif (status === 200) return [{ json: { ok: true, dato: $json.body, intentos: 1 } }];\nreturn [{ json: { reintentar: transient, http: transient ? 503 : status,\n  respuesta: { resultado: 'consulta_fallida', fase: 'vencimientos', codigo: code, intentos: 1 } } }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000029",
+      "name": "Clasificar vencimientos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2300,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-reintentar",
+              "leftValue": "={{ $json.reintentar === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000030",
+      "name": "¿Repetir vencimientos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2530,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configurar consulta').first().json.api + '/cuentas-por-pagar' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "hasta",
+              "value": "={{ $('Configurar consulta').first().json.hasta }}"
+            },
+            {
+              "name": "limite",
+              "value": "={{ $('Configurar consulta').first().json.limite }}"
+            }
+          ]
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b0600000-0000-4000-8000-000000000031",
+      "name": "Obtener vencimientos_2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2760,
+        -270
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "simReportApi0001",
+          "name": "FastAPI servicio indicadores"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body ?? {};\nconst transient = status === 0 || status === 408 || status === 429 || status >= 500;\nconst code = typeof body.codigo === 'string' ? body.codigo : 'servicio_no_disponible';\nif (status === 200) return [{ json: { ok: true, dato: $json.body, intentos: 2 } }];\nreturn [{ json: { http: transient ? 503 : status, respuesta: {\n  resultado: 'consulta_fallida', fase: 'vencimientos', codigo: code, intentos: 2 } } }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000032",
+      "name": "Clasificar reintento vencimientos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2990,
+        -270
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all();"
+      },
+      "id": "b0600000-0000-4000-8000-000000000033",
+      "name": "Resultado vencimientos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3220,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-ok",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000034",
+      "name": "¿Vencimientos disponibles?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3450,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const config = $('Configurar consulta').first().json;\nconst kpi = $('Resultado indicadores').first().json;\nreturn [{json: {http: 200, respuesta: { resultado: 'consulta_disponible', fecha_corte: config.fecha_corte,\n  hasta: config.hasta, limite: config.limite, indicadores: kpi.dato, cuentas: $json.dato,\n  intentos_indicadores: kpi.intentos, intentos_vencimientos: $json.intentos }}}];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000035",
+      "name": "Construir consulta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3680,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.respuesta }}",
+        "options": {
+          "responseCode": "={{ $json.http }}"
+        }
+      },
+      "id": "b0600000-0000-4000-8000-000000000036",
+      "name": "Responder webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3910,
+        110
+      ]
+    }
+  ],
+  "connections": {
+    "Obtener indicadores_1": {
+      "main": [
+        [
+          {
+            "node": "Clasificar indicadores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar indicadores": {
+      "main": [
+        [
+          {
+            "node": "¿Repetir indicadores?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Repetir indicadores?": {
+      "main": [
+        [
+          {
+            "node": "Obtener indicadores_2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado indicadores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener indicadores_2": {
+      "main": [
+        [
+          {
+            "node": "Clasificar reintento indicadores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar reintento indicadores": {
+      "main": [
+        [
+          {
+            "node": "Resultado indicadores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener vencimientos_1": {
+      "main": [
+        [
+          {
+            "node": "Clasificar vencimientos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar vencimientos": {
+      "main": [
+        [
+          {
+            "node": "¿Repetir vencimientos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Repetir vencimientos?": {
+      "main": [
+        [
+          {
+            "node": "Obtener vencimientos_2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado vencimientos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener vencimientos_2": {
+      "main": [
+        [
+          {
+            "node": "Clasificar reintento vencimientos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar reintento vencimientos": {
+      "main": [
+        [
+          {
+            "node": "Resultado vencimientos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Solicitar consulta": {
+      "main": [
+        [
+          {
+            "node": "Configurar consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configurar consulta": {
+      "main": [
+        [
+          {
+            "node": "Obtener indicadores_1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado indicadores": {
+      "main": [
+        [
+          {
+            "node": "¿Indicadores disponibles?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Indicadores disponibles?": {
+      "main": [
+        [
+          {
+            "node": "Obtener vencimientos_1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado vencimientos": {
+      "main": [
+        [
+          {
+            "node": "¿Vencimientos disponibles?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Vencimientos disponibles?": {
+      "main": [
+        [
+          {
+            "node": "Construir consulta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construir consulta": {
+      "main": [
+        [
+          {
+            "node": "Responder webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 70,
+    "timezone": "America/Bogota"
+  }
+}

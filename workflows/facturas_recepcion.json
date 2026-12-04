@@ -1,0 +1,757 @@
+{
+  "id": "simFacturasN8N01",
+  "name": "Simulación | Recepción y revisión de facturas",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "simulacion-facturas",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000001",
+      "name": "Recibir factura",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "simFacturasN8N01",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "simIntakeHook001",
+          "name": "Simulación webhook facturas"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const api = 'http://127.0.0.1:8000/api/v1';\nconst item = $input.first();\nconst key = item.json.headers?.['idempotency-key'];\nconst binary = item.binary ?? {};\nconst names = Object.keys(binary);\nconst file = binary.archivo ?? binary.archivo0;\nconst validKey = typeof key === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(key);\nconst listo = validKey && names.length === 1 && Boolean(file);\nif (!listo) {\n  return [{ json: { listo, http: 400, respuesta: { resultado: 'solicitud_invalida',\n    detalle: 'Adjunta un archivo en archivo y una clave Idempotency-Key válida.' } } }];\n}\nreturn [{ json: { listo, api, clave: key }, binary: { archivo: file } }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000002",
+      "name": "Preparar carga",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        230,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-listo",
+              "leftValue": "={{ $json.listo === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000003",
+      "name": "¿Carga válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        470,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Preparar carga').first().json.api + '/documentos' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ 'n8n:recepcion:' + $('Preparar carga').first().json.clave }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "archivo",
+              "inputDataFieldName": "archivo"
+            }
+          ]
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 6500,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b0600000-0000-4000-8000-000000000004",
+      "name": "Cargar en FastAPI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        710,
+        -100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "simIntakeApi0001",
+          "name": "FastAPI servicio ingesta"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body ?? {};\nconst transient = status === 0 || status === 408 || status === 429 || status >= 500;\nconst code = typeof body.codigo === 'string' ? body.codigo : 'servicio_no_disponible';\nconst control = $('Preparar carga').first();\nif (transient && 1 === 1) return [{ json: { reintentar: true }, binary: control.binary }];\nif (transient) return [{ json: { http: 503, respuesta: { resultado: 'fallo_tecnico', fase: 'recepcion', codigo: code, intentos: 1 } } }];\nif (![200, 201].includes(status) || !Number.isInteger(body.id)) {\n  return [{ json: { http: status >= 400 ? status : 502, respuesta: {\n    resultado: status === 409 ? 'conflicto' : 'recepcion_rechazada', codigo: code } } }];\n}\nconst pendienteDeExtraer = body.estado === 'recibido' || (body.estado === 'error' && body.fase_error === 'extraccion');\nif (status === 200 && !pendienteDeExtraer) return [{ json: { http: 200, respuesta: {\n  resultado: 'duplicado_binario', documento_id: body.id, estado: body.estado } } }];\nreturn [{ json: { extraer: true, documentoId: body.id, duplicado: status === 200, intentosRecepcion: 1 } }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000005",
+      "name": "Clasificar recepción",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        950,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-reintentar",
+              "leftValue": "={{ $json.reintentar === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000006",
+      "name": "¿Repetir recepción?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1190,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Preparar carga').first().json.api + '/documentos' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ 'n8n:recepcion:' + $('Preparar carga').first().json.clave }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "archivo",
+              "inputDataFieldName": "archivo"
+            }
+          ]
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 6500,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b0600000-0000-4000-8000-000000000007",
+      "name": "Reintentar carga",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1430,
+        -260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "simIntakeApi0001",
+          "name": "FastAPI servicio ingesta"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body ?? {};\nconst transient = status === 0 || status === 408 || status === 429 || status >= 500;\nconst code = typeof body.codigo === 'string' ? body.codigo : 'servicio_no_disponible';\nconst control = $('Preparar carga').first();\nif (transient && 2 === 1) return [{ json: { reintentar: true }, binary: control.binary }];\nif (transient) return [{ json: { http: 503, respuesta: { resultado: 'fallo_tecnico', fase: 'recepcion', codigo: code, intentos: 2 } } }];\nif (![200, 201].includes(status) || !Number.isInteger(body.id)) {\n  return [{ json: { http: status >= 400 ? status : 502, respuesta: {\n    resultado: status === 409 ? 'conflicto' : 'recepcion_rechazada', codigo: code } } }];\n}\nconst pendienteDeExtraer = body.estado === 'recibido' || (body.estado === 'error' && body.fase_error === 'extraccion');\nif (status === 200 && !pendienteDeExtraer) return [{ json: { http: 200, respuesta: {\n  resultado: 'duplicado_binario', documento_id: body.id, estado: body.estado } } }];\nreturn [{ json: { extraer: true, documentoId: body.id, duplicado: status === 200, intentosRecepcion: 2 } }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000008",
+      "name": "Clasificar reintento de carga",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1670,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all();"
+      },
+      "id": "b0600000-0000-4000-8000-000000000009",
+      "name": "Resolver recepción",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1910,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-extraer",
+              "leftValue": "={{ $json.extraer === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000010",
+      "name": "¿Extraer documento?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2150,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Preparar carga').first().json.api + '/documentos/' + $('Resolver recepción').first().json.documentoId + '/extraccion' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ 'n8n:extraccion:' + $('Preparar carga').first().json.clave }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"metodo\":\"tradicional\"}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 6500,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b0600000-0000-4000-8000-000000000011",
+      "name": "Extraer con FastAPI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2390,
+        -200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "simIntakeApi0001",
+          "name": "FastAPI servicio ingesta"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body ?? {};\nconst transient = status === 0 || status === 408 || status === 429 || status >= 500;\nconst code = typeof body.codigo === 'string' ? body.codigo : 'servicio_no_disponible';\nconst received = $('Resolver recepción').first().json;\nif (transient && 1 === 1) return [{ json: { reintentar: true } }];\nif (transient) return [{ json: { http: 503, respuesta: { resultado: 'fallo_tecnico', fase: 'extraccion',\n  documento_id: received.documentoId, codigo: code, intentos: 1 } } }];\nif (code === 'extraccion_no_disponible' || (received.duplicado && code === 'operador_no_responsable')) {\n  return [{ json: { http: 200, respuesta: { resultado: 'duplicado_binario', documento_id: received.documentoId } } }];\n}\nif (status !== 201 || !Number.isInteger(body.id)) return [{ json: { http: status >= 400 ? status : 502,\n  respuesta: { resultado: status === 422 ? 'documento_no_interpretable' : 'extraccion_rechazada',\n    documento_id: received.documentoId, codigo: code } } }];\nconst findings = Array.isArray(body.validaciones) ? body.validaciones : [];\nconst has = (...codes) => findings.some(finding => codes.includes(finding.codigo));\nconst businessBlocks = findings.some(finding => finding.severidad === 'bloqueo' &&\n  !['revision_humana_requerida', 'recepcion_no_confirmada'].includes(finding.codigo));\nlet result = 'pendiente_revision';\nif (has('duplicado_empresarial')) result = 'duplicado_empresarial';\nelse if (has('instruccion_en_documento')) result = 'revision_seguridad';\nelse if (has('campo_obligatorio_faltante', 'campo_por_revisar')) result = 'campos_faltantes';\nelse if (businessBlocks) result = 'validacion_requerida';\nreturn [{ json: { http: 202, pendiente: true, respuesta: { resultado: result, documento_id: received.documentoId,\n  propuesta_id: body.id, version: body.version, intentos_recepcion: received.intentosRecepcion,\n  intentos_extraccion: 1, hallazgos: findings.map(({ codigo, severidad, campo }) => ({ codigo, severidad, campo })) } } }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000012",
+      "name": "Clasificar extracción",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2630,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-reintentar",
+              "leftValue": "={{ $json.reintentar === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000013",
+      "name": "¿Repetir extracción?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2870,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Preparar carga').first().json.api + '/documentos/' + $('Resolver recepción').first().json.documentoId + '/extraccion' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ 'n8n:extraccion:' + $('Preparar carga').first().json.clave }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"metodo\":\"tradicional\"}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 6500,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b0600000-0000-4000-8000-000000000014",
+      "name": "Reintentar extracción",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3110,
+        -360
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "simIntakeApi0001",
+          "name": "FastAPI servicio ingesta"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const status = Number($json.statusCode || 0);\nconst body = $json.body ?? {};\nconst transient = status === 0 || status === 408 || status === 429 || status >= 500;\nconst code = typeof body.codigo === 'string' ? body.codigo : 'servicio_no_disponible';\nconst received = $('Resolver recepción').first().json;\nif (transient && 2 === 1) return [{ json: { reintentar: true } }];\nif (transient) return [{ json: { http: 503, respuesta: { resultado: 'fallo_tecnico', fase: 'extraccion',\n  documento_id: received.documentoId, codigo: code, intentos: 2 } } }];\nif (code === 'extraccion_no_disponible' || (received.duplicado && code === 'operador_no_responsable')) {\n  return [{ json: { http: 200, respuesta: { resultado: 'duplicado_binario', documento_id: received.documentoId } } }];\n}\nif (status !== 201 || !Number.isInteger(body.id)) return [{ json: { http: status >= 400 ? status : 502,\n  respuesta: { resultado: status === 422 ? 'documento_no_interpretable' : 'extraccion_rechazada',\n    documento_id: received.documentoId, codigo: code } } }];\nconst findings = Array.isArray(body.validaciones) ? body.validaciones : [];\nconst has = (...codes) => findings.some(finding => codes.includes(finding.codigo));\nconst businessBlocks = findings.some(finding => finding.severidad === 'bloqueo' &&\n  !['revision_humana_requerida', 'recepcion_no_confirmada'].includes(finding.codigo));\nlet result = 'pendiente_revision';\nif (has('duplicado_empresarial')) result = 'duplicado_empresarial';\nelse if (has('instruccion_en_documento')) result = 'revision_seguridad';\nelse if (has('campo_obligatorio_faltante', 'campo_por_revisar')) result = 'campos_faltantes';\nelse if (businessBlocks) result = 'validacion_requerida';\nreturn [{ json: { http: 202, pendiente: true, respuesta: { resultado: result, documento_id: received.documentoId,\n  propuesta_id: body.id, version: body.version, intentos_recepcion: received.intentosRecepcion,\n  intentos_extraccion: 2, hallazgos: findings.map(({ codigo, severidad, campo }) => ({ codigo, severidad, campo })) } } }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000015",
+      "name": "Clasificar reintento de extracción",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3350,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-pendiente",
+              "leftValue": "={{ $json.pendiente === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b0600000-0000-4000-8000-000000000016",
+      "name": "¿Revisión pendiente?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3590,
+        -150
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first().json;\nresult.respuesta.notificacion = { canal: 'interno_simulado', evento: 'documento_pendiente_revision',\n  documento_id: result.respuesta.documento_id, propuesta_id: result.respuesta.propuesta_id };\nreturn [{ json: result }];"
+      },
+      "id": "b0600000-0000-4000-8000-000000000017",
+      "name": "Notificación interna simulada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3830,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.respuesta }}",
+        "options": {
+          "responseCode": "={{ $json.http }}"
+        }
+      },
+      "id": "b0600000-0000-4000-8000-000000000018",
+      "name": "Responder webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        4070,
+        80
+      ]
+    }
+  ],
+  "connections": {
+    "Recibir factura": {
+      "main": [
+        [
+          {
+            "node": "Preparar carga",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar carga": {
+      "main": [
+        [
+          {
+            "node": "¿Carga válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Carga válida?": {
+      "main": [
+        [
+          {
+            "node": "Cargar en FastAPI",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cargar en FastAPI": {
+      "main": [
+        [
+          {
+            "node": "Clasificar recepción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar recepción": {
+      "main": [
+        [
+          {
+            "node": "¿Repetir recepción?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Repetir recepción?": {
+      "main": [
+        [
+          {
+            "node": "Reintentar carga",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resolver recepción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reintentar carga": {
+      "main": [
+        [
+          {
+            "node": "Clasificar reintento de carga",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar reintento de carga": {
+      "main": [
+        [
+          {
+            "node": "Resolver recepción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolver recepción": {
+      "main": [
+        [
+          {
+            "node": "¿Extraer documento?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Extraer documento?": {
+      "main": [
+        [
+          {
+            "node": "Extraer con FastAPI",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer con FastAPI": {
+      "main": [
+        [
+          {
+            "node": "Clasificar extracción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar extracción": {
+      "main": [
+        [
+          {
+            "node": "¿Repetir extracción?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Repetir extracción?": {
+      "main": [
+        [
+          {
+            "node": "Reintentar extracción",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Revisión pendiente?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reintentar extracción": {
+      "main": [
+        [
+          {
+            "node": "Clasificar reintento de extracción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar reintento de extracción": {
+      "main": [
+        [
+          {
+            "node": "¿Revisión pendiente?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Revisión pendiente?": {
+      "main": [
+        [
+          {
+            "node": "Notificación interna simulada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notificación interna simulada": {
+      "main": [
+        [
+          {
+            "node": "Responder webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 70,
+    "timezone": "America/Bogota"
+  }
+}

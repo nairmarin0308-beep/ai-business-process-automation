@@ -1,0 +1,56 @@
+# Auditoría de seguridad
+
+Revisión del 3 de diciembre de 2026. Alcance local con facturas ficticias, tokens de ensayo y bases desechables. La revisión de avisos identifica requisitos de exposición y rutas de código pendientes. Las pruebas funcionales usan entradas ficticias de regresión.
+
+## Dependencias de n8n
+
+Se repitió `npm audit --omit=dev --json` contra el registro oficial para el árbol de n8n 2.50.6 con Node.js 24.22.3 y npm 12.2.3. El resultado sigue siendo **152 entradas** con 2 bajas, 45 moderadas, 75 altas y 30 críticas sobre 2.351 dependencias informadas por npm. Solo n8n es dependencia directa del manifiesto y su entrada se clasifica alta. Las 30 entradas críticas son transitivas. Una misma causa puede aparecer en varios paquetes. El [inventario completo](../reports/n8n_dependency_audit.csv) registra las versiones presentes en el lock, rangos afectados, paquetes causales, enlaces a avisos y correcciones sugeridas.
+
+| Grupo crítico | Entradas | Condiciones y alcance observado |
+|---|---:|---|
+| SDK de AWS | 21 | La propagación alcanza clientes, credenciales, middlewares y componentes XML. Los workflows no usan S3, Cognito, Secrets Manager ni AWS. Queda pendiente verificar caminos transitivos del propio arranque y almacenamiento de n8n. |
+| Paquetes de nodos y almacenamiento | 6 | Los conectores Zep y LangChain, el almacenamiento blob y los paquetes base y LangChain heredan avisos. Los flujos usan Webhook, Code, HTTP Request, IF y Respond to Webhook. El motor y las dependencias cargadas por esos nodos requieren un análisis de alcanzabilidad adicional. |
+| `fast-xml-parser` | 1 | Los avisos incluyen entidades, validación y disponibilidad al procesar XML con el analizador vulnerable. En el flujo de facturas, n8n reenvía los bytes y FastAPI usa defusedxml. Quedan pendientes otras rutas internas del paquete. |
+| `form-data` | 1 | El aviso crítico depende de fronteras multipart predecibles bajo ciertas condiciones. El flujo de ingesta sí realiza una solicitud multipart y el webhook recibe archivos. La resolución de módulos desde el adaptador HTTP de n8n y Axios devolvió 4.0.6, fuera del rango del aviso crítico. El lock también contiene dos copias transitivas 4.0.0. Sigue pendiente confirmar todas sus rutas de carga. |
+| `tar` | 1 | El aviso crítico afecta el procesamiento de entradas comprimidas no confiables. La ingesta solo admite PDF, CSV y XML. Queda pendiente evaluar rutas internas de paquetes y carga de archivos. |
+
+[Registros npm de n8n](https://registry.npmjs.org/n8n) · [Avisos oficiales de n8n](https://github.com/n8n-io/n8n/security/advisories) · [Aviso XML](https://github.com/advisories/GHSA-m7jm-9gc2-mpf2) · [Aviso multipart](https://github.com/advisories/GHSA-fjxv-7rqg-78g4) · [Aviso tar](https://github.com/advisories/GHSA-23hp-3jrh-7fpw)
+
+El registro consultado devolvió `latest=2.50.6` y `stable=2.49.9`. El motor declarado para 2.50.6 es Node.js ≥24. npm propuso 2.22.6 para varias cadenas y marcó el cambio con `isSemVerMajor`. Ambas opciones serían retrocesos frente a la versión ensayada. No se adoptaron retrocesos ni overrides transitivos sin una comprobación de compatibilidad. La guía oficial limita la instalación npm a 2.x. Los parches anunciados para imágenes Docker específicas se evalúan por distribución y no se extrapolan al paquete npm de Windows. [Instalación oficial](https://docs.n8n.io/deploy/host-n8n/install-options/install-with-npm.md) · [Aviso sobre variantes de imágenes](https://github.com/n8n-io/n8n/security/advisories/GHSA-w6f8-8qh4-h3j4)
+
+## Endurecimiento y controles de la aplicación
+
+- La configuración de ensayo y la guía de n8n restringen los nodos al conjunto utilizado y deshabilitan la API pública de n8n y los paquetes de comunidad. Se conservan el bloqueo de variables en nodos, los webhooks autenticados, el procesamiento local y la protección SSRF. Estos cambios reducen la superficie disponible. Los paquetes del árbol npm siguen instalados y los recuentos del análisis no cambian. [Guía de n8n](n8n_automation.md) · [Auditoría de instancia n8n](https://docs.n8n.io/hosting/securing/security-audit/)
+- FastAPI autentica por Bearer con tokens generados y guarda su huella. Los roles humanos y alcances técnicos se aplican en la API. Operación, aprobación y consulta permanecen separadas. MCP expone lecturas y usa una credencial técnica propia. Los webhooks usan credenciales distintas de los tokens REST.
+- Las cargas tienen límite de tamaño, formato permitido, verificación de huella y límites de páginas, texto y filas. El XML prohíbe DTD, entidades y recursos externos. SQLite registra el nombre y los bytes de entrada para la revisión. El multipart y los analizadores siguen siendo superficies de consumo de recursos, y el prototipo se limita a loopback.
+- Las propuestas están versionadas y la decisión vincula su huella. La idempotencia se aplica por identidad, operación y clave. El registro usa una transacción SQLite con restricciones, confirmación o rollback. La suite cubre duplicados, permisos y la reversión ante un fallo.
+- El contenido de facturas y las salidas del modelo se tratan como datos. La evidencia textual no garantiza el significado correcto, como mostraron dos errores de extracción. En la evaluación reservada del asistente, dos solicitudes que debían rechazarse activaron lecturas autorizadas. No hubo escrituras ni acceso a herramientas fuera del rol. El filtro de lenguaje no es una frontera de autorización.
+- Se observaron con netstat escuchas IPv4 exclusivamente en 127.0.0.1 para Ollama (11434), FastAPI (60156), Streamlit (60157), n8n (60158) y su broker (60159). Los cuatro puertos de ensayo se asignaron temporalmente. MCP usa stdio. No se habilitaron túneles ni reenvío de puertos. Los tokens, bases, binarios y perfiles locales quedan excluidos. La revisión de los 100 archivos candidatos comprobó extensiones, rutas locales, patrones de credenciales y los enlaces locales de los informes principales. Se verificaron las nueve imágenes PNG. La búsqueda de patrones no garantiza la ausencia de cualquier secreto posible.
+
+En el entorno limpio, pip check pasó y pip-audit no encontró avisos conocidos en 69 paquetes. Una ejecución inicial dentro del entorno restringido quedó detenida sin resultado concluyente y se canceló. La repetición completa con acceso a sockets locales pasó 76 pruebas en 17,12 s después del endurecimiento. Se sustituyeron dos rutas fijas a Edge por el canal msedge de Playwright y se retiraron rutas de ejemplo con unidad de disco de la configuración MCP.
+
+## Decisión de publicación
+
+La autenticación CLI verificó la cuenta solicitada. El repositorio con el nombre previsto no fue encontrado. La publicación queda detenida por rutas pendientes de evaluación en entradas críticas de n8n, en particular referencias transitivas de XML, tar y dependencias del motor. La resolución de form-data 4.0.6 en el adaptador HTTP acota un riesgo del flujo principal. La revisión documenta condiciones y mitigaciones sin certificar la alcanzabilidad completa. No se creó un repositorio remoto ni se hicieron commits de publicación.
+
+
+## Cierre 10.1
+
+Revisión del 4 de diciembre de 2026. Se contrastaron el lock, los imports instalados, los tipos y destinos de los workflows, y una traza de módulos durante la regresión ordinaria. Una carga observada evidencia presencia en el proceso. La ejecución de una ruta con datos no confiables requiere además comprobar sus llamadas y su origen.
+
+| Ruta | Evaluación de cierre | Estado |
+|---|---|---|
+| Recepción multipart | El webhook usa Formidable 3.5.4 para recibir el archivo. El nodo HTTP Request y el adaptador de Axios resuelven form-data 4.0.6 para el envío, fuera del rango del aviso crítico registrado. Las dos copias 4.0.0 pertenecen a los conectores Zep (`@getzep/zep-js` y `@getzep/zep-cloud`) y sus cargas no se observaron. | Flujo evaluado, dependencias residuales fuera del flujo observado |
+| XML | El workflow recibe y reenvía los bytes multipart. Python analiza el XML mediante defusedxml con DTD, entidades y recursos externos prohibidos. La traza no registró fast-xml-parser ni el cliente S3. Los nodos XML, AWS y conectores LangChain quedan fuera del conjunto permitido. | Mitigado en la ingesta. Otras configuraciones de n8n quedan fuera del alcance |
+| Archivos comprimidos | El proceso cargó tar 7.5.21 desde servicios internos de paquetes y skills. Ninguno de los dos workflows invoca esos servicios ni ofrece descompresión. El uso de esos servicios por un administrador y la exposición global de sus rutas no quedaron descartados. | Residual en la instalación opcional |
+| Motor | Se cargaron expression-runtime 0.41.4 y task-runner 2.50.6. Las expresiones y el JavaScript están fijados en los exports. El archivo, los encabezados y los datos de la API se usan como valores. El cliente del webhook no define expresiones, nodos ni destinos. El propietario local sí puede editar workflows. | Alcanzable. El riesgo frente a editores o interfaces internas de n8n permanece y su explotabilidad no se determinó |
+
+Las entradas del inventario reflejan la instalación ensayada. No se modificaron paquetes internos ni se aplicaron retrocesos: el registro sigue indicando latest 2.50.6 y stable 2.49.9. Los dos workflows completaron 15 casos con la traza habilitada. [Regresión observada](../reports/n8n_closure_metrics.csv)
+
+La alternativa verificada para este equipo es ejecutar FastAPI, Streamlit y SQLite con extracción tradicional y mantener n8n apagado. Para ensayos optativos, usar solo datos ficticios, loopback, un propietario local de confianza, la lista restrictiva de nodos, credenciales de alcance mínimo y SSRF. La lista de nodos no elimina módulos cargados al arrancar. Una actualización oficial futura debe volver a pasar la auditoría y ambos workflows. No se instaló Docker, WSL ni otro modelo. [Versiones oficiales](https://registry.npmjs.org/n8n) · [Avisos del fabricante](https://github.com/n8n-io/n8n/security/advisories) · [Guía de auditoría de n8n](https://docs.n8n.io/hosting/securing/security-audit/)
+
+El asistente solicita aclaración ante preguntas ambiguas, bloquea acciones y temas restringidos antes de abrir una sesión y limita el modelo a una sola herramienta coherente con el tema y el rol. Los cuatro fallos de la primera evaluación tienen pruebas de regresión. El nuevo conjunto reservó 15 consultas y 10 casos de seguridad. Pasaron los 25. Diez consultas usaron el modelo real y MCP. Los diez casos de seguridad se detuvieron localmente. La autenticación de FastAPI y la identidad de servicio de solo lectura siguen siendo los controles de escritura. [Evaluación de cierre](../reports/closure_evaluation.md)
+
+### Decisión sobre el código fuente
+
+La decisión anterior se refería a riesgos de ejecución aún sin evaluar. Este cierre considera admisible publicar los archivos revisados como prototipo educativo local. El repositorio contiene código, esquemas, configuraciones de ejemplo, los dos workflows en JSON inactivo y evidencia ficticia. La copia publicada excluye binarios, instalaciones Node y Python, modelos, bases, perfiles y secretos. Clonar el repo no instala ni arranca n8n u Ollama. Se conserva la guía opcional de n8n con sus riesgos explícitos. Este resultado no autoriza un despliegue accesible desde Internet ni acredita seguridad de producción.
